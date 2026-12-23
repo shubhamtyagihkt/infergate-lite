@@ -44,7 +44,7 @@ func (l *LlamaServer) Backend(name, timeout string) Backend {
 func (l *LlamaServer) Start(ctx context.Context) error {
 	gguf := os.Getenv("SLT_LLAMA_GGUF")
 	if gguf == "" {
-		return errors.New("SLT_LLAMA_GGUF is not set: point it at a GGUF model file (see slt/README.md)")
+		return errors.New("SLT_LLAMA_GGUF is not set: point it at a GGUF model file (see the Service level tests section of README.md)")
 	}
 	if _, err := os.Stat(gguf); err != nil {
 		return fmt.Errorf("SLT_LLAMA_GGUF: %w", err)

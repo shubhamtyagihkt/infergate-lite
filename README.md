@@ -138,6 +138,11 @@ export SLT_LLAMA_ARGS="--device none"               # only without a usable GPU
 make slt
 ```
 
+Put the `SLT_*` exports in your shell profile (`~/.zshrc`, `~/.bashrc`) so a bare
+`make slt` works in any new shell. They are read from the environment only; no
+local paths live in the repo. If `SLT_LLAMA_GGUF` is missing the suite fails
+immediately with a message pointing here.
+
 | Variable | Default | |
 | --- | --- | --- |
 | `SLT_OLLAMA_URL` | `http://localhost:11434` | |
