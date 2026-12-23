@@ -1,5 +1,4 @@
-# Required checks for merging into main: `build`.
-# (The `slt` job is added together with the SLT module.)
+# Required checks for merging into main: `build` and `slt`.
 name: CI
 
 on:
@@ -29,3 +28,57 @@ jobs:
       - run: go vet ./...
       - run: go build ./...
       - run: go test -race -count=1 ./...
+
+  slt:
+    name: slt
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # go.versusclub.in/arena is a private module: skip the public proxy and
+      # checksum DB, and read the repo with a token.
+      GOPRIVATE: go.versusclub.in
+      SLT_OLLAMA_MODEL: qwen2.5:0.5b
+      OLLAMA_MODELS: ${{ github.workspace }}/.ollama-models
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            slt/go.sum
+      - name: Allow reading the private arena module
+        env:
+          ARENA_READ_TOKEN: ${{ secrets.ARENA_READ_TOKEN }}
+        run: |
+          if [ -z "$ARENA_READ_TOKEN" ]; then
+            echo "::error::Missing repository secret ARENA_READ_TOKEN (read access to shubhamtyagihkt/arena)"
+            exit 1
+          fi
+          git config --global url."https://x-access-token:${ARENA_READ_TOKEN}@github.com/shubhamtyagihkt/arena".insteadOf "https://github.com/shubhamtyagihkt/arena"
+      - name: Install Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          # Run our own server so the model store is a cacheable directory.
+          sudo systemctl stop ollama || true
+      - uses: actions/cache@v4
+        with:
+          path: .ollama-models
+          key: ollama-models-${{ env.SLT_OLLAMA_MODEL }}
+      - name: Start Ollama and pull the test model
+        run: |
+          nohup ollama serve > ollama.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf localhost:11434/api/tags > /dev/null && break
+            sleep 1
+          done
+          ollama pull "$SLT_OLLAMA_MODEL"
+      - name: go vet
+        working-directory: slt
+        run: go vet ./...
+      - name: Run the SLTs
+        working-directory: slt
+        run: go test -count=1 -v ./...
+      - name: Ollama log
+        if: failure()
+        run: cat ollama.log
