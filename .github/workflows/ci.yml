@@ -38,6 +38,9 @@ jobs:
       # checksum DB, and read the repo with a token.
       GOPRIVATE: go.versusclub.in
       SLT_OLLAMA_MODEL: qwen2.5:0.5b
+      LLAMA_CPP_TAG: b13649
+      SLT_LLAMA_BIN: ${{ github.workspace }}/.llama/llama-b13649/llama-server
+      SLT_LLAMA_GGUF: ${{ github.workspace }}/.llama/qwen2.5-0.5b-instruct-q4_k_m.gguf
       OLLAMA_MODELS: ${{ github.workspace }}/.ollama-models
     steps:
       - uses: actions/checkout@v4
@@ -73,12 +76,30 @@ jobs:
             sleep 1
           done
           ollama pull "$SLT_OLLAMA_MODEL"
+      - uses: actions/cache@v4
+        id: llama-cache
+        with:
+          path: .llama
+          key: llama-b13649-qwen2.5-0.5b-instruct-q4_k_m
+      - name: Download llama.cpp and the GGUF test model
+        if: steps.llama-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p .llama && cd .llama
+          curl -sSL --fail -o llama.tar.gz "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_CPP_TAG}/llama-${LLAMA_CPP_TAG}-bin-ubuntu-x64.tar.gz"
+          tar xzf llama.tar.gz && rm llama.tar.gz
+          curl -sSL --fail -o qwen2.5-0.5b-instruct-q4_k_m.gguf "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+      - name: Check llama-server runs
+        run: |
+          export LD_LIBRARY_PATH="$(dirname "$SLT_LLAMA_BIN"):${LD_LIBRARY_PATH:-}"
+          "$SLT_LLAMA_BIN" --version
       - name: go vet
         working-directory: slt
         run: go vet ./...
       - name: Run the SLTs
         working-directory: slt
-        run: go test -count=1 -v ./...
+        run: |
+          export LD_LIBRARY_PATH="$(dirname "$SLT_LLAMA_BIN"):${LD_LIBRARY_PATH:-}"
+          go test -count=1 -v ./...
       - name: Ollama log
         if: failure()
         run: cat ollama.log

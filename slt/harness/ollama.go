@@ -82,3 +82,19 @@ func envOr(key, def string) string {
 	}
 	return def
 }
+
+// Unload evicts the model from memory so the next request has to load it.
+// It is a Stub for tests that need the backend to be slow to answer.
+func (o *Ollama) Unload() arena.Stub {
+	return arena.StubFunc(func() error {
+		body := fmt.Sprintf(`{"model":%q,"keep_alive":0}`, o.model)
+		resp, err := http.Post(o.url+"/api/generate", "application/json", strings.NewReader(body))
+		if err != nil {
+			return err
+		}
+		resp.Body.Close()
+		// Eviction is asynchronous; give it a moment to finish.
+		time.Sleep(500 * time.Millisecond)
+		return nil
+	})
+}

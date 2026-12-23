@@ -7,6 +7,8 @@ package harness
 import (
 	"bytes"
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -21,6 +23,8 @@ import (
 
 	"go.versusclub.in/arena"
 	"go.versusclub.in/arena/pkg/arenahttp"
+	"go.versusclub.in/arena/pkg/arenasqlite"
+	_ "modernc.org/sqlite" // driver for the request log
 )
 
 // Backend is one backend entry of the generated gateway config.
@@ -38,9 +42,9 @@ type Config struct {
 	Models   map[string]string
 }
 
-func (c Config) yaml(listen string) string {
+func (c Config) yaml(listen, logDB string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "listen: %q\nbackends:\n", listen)
+	fmt.Fprintf(&b, "listen: %q\nlog_db: %q\nbackends:\n", listen, logDB)
 	for _, be := range c.Backends {
 		fmt.Fprintf(&b, "  %s:\n    kind: %s\n    base_url: %q\n", be.Name, be.Kind, be.URL)
 		if be.Timeout != "" {
@@ -68,6 +72,7 @@ type Gateway struct {
 
 	tmp string
 	bin string
+	db  *arenasqlite.DB
 
 	mu   sync.Mutex
 	proc *process
@@ -83,6 +88,12 @@ func (g *Gateway) Start(ctx context.Context) error {
 	}
 	g.tmp = tmp
 	g.bin = filepath.Join(tmp, "infergate")
+	sqlDB, err := sql.Open("sqlite", "file:"+g.LogPath()+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return err
+	}
+	sqlDB.SetMaxIdleConns(0)
+	g.db = arenasqlite.Wrap(sqlDB)
 	cmd := exec.CommandContext(ctx, "go", "build", "-o", g.bin, "./cmd/infergate")
 	cmd.Dir = g.Module
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -94,11 +105,22 @@ func (g *Gateway) Start(ctx context.Context) error {
 // Stop stops a still-running instance and removes the binary.
 func (g *Gateway) Stop(context.Context) error {
 	_ = g.StopInstance()
+	if g.db != nil {
+		_ = g.db.Close()
+	}
 	if g.tmp != "" {
 		return os.RemoveAll(g.tmp)
 	}
 	return nil
 }
+
+// LogPath is the SQLite file the gateway writes its request log to. Each
+// Launch starts with it empty.
+func (g *Gateway) LogPath() string { return filepath.Join(g.tmp, "requests.db") }
+
+// DB gives access to the request log for assertions. Reads open a fresh
+// connection each time, so they see the file of the current instance.
+func (g *Gateway) DB() *arenasqlite.DB { return g.db }
 
 // Launch is an arena Stub that starts an instance with cfg on a free port and
 // waits until it accepts connections.
@@ -147,7 +169,11 @@ func (g *Gateway) launch(cfg Config) error {
 		return err
 	}
 	cfgPath := filepath.Join(g.tmp, "config.yaml")
-	if err := os.WriteFile(cfgPath, []byte(cfg.yaml(addr)), 0o600); err != nil {
+	// Start every instance with an empty request log.
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		_ = os.Remove(g.LogPath() + suffix)
+	}
+	if err := os.WriteFile(cfgPath, []byte(cfg.yaml(addr, g.LogPath())), 0o600); err != nil {
 		return err
 	}
 	p := &process{addr: addr, stderr: &syncBuffer{}, done: make(chan struct{})}
@@ -231,4 +257,15 @@ func (s *syncBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.String()
+}
+
+func jsonBody(body any) ([]byte, error) {
+	switch b := body.(type) {
+	case string:
+		return []byte(b), nil
+	case []byte:
+		return b, nil
+	default:
+		return json.Marshal(b)
+	}
 }

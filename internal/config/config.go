@@ -23,13 +23,17 @@ const (
 const (
 	defaultListen  = ":8080"
 	defaultTimeout = 120 * time.Second
+	defaultLogDB   = "infergate.db"
+	defaultLogBuf  = 1024
 )
 
 // Config is the gateway configuration.
 type Config struct {
-	Listen   string             `yaml:"listen"`
-	Backends map[string]Backend `yaml:"backends"`
-	Models   map[string]Model   `yaml:"models"`
+	Listen    string             `yaml:"listen"`
+	LogDB     string             `yaml:"log_db"`     // SQLite file for the request log
+	LogBuffer int                `yaml:"log_buffer"` // records queued before new ones are dropped
+	Backends  map[string]Backend `yaml:"backends"`
+	Models    map[string]Model   `yaml:"models"`
 }
 
 // Backend is an upstream inference server.
@@ -73,6 +77,12 @@ func (c *Config) applyDefaults() {
 	if c.Listen == "" {
 		c.Listen = defaultListen
 	}
+	if c.LogDB == "" {
+		c.LogDB = defaultLogDB
+	}
+	if c.LogBuffer == 0 {
+		c.LogBuffer = defaultLogBuf
+	}
 	for name, b := range c.Backends {
 		if b.Timeout == 0 {
 			b.Timeout = defaultTimeout
@@ -84,6 +94,9 @@ func (c *Config) applyDefaults() {
 // Validate reports every problem found, not just the first.
 func (c *Config) Validate() error {
 	var errs []error
+	if c.LogBuffer < 0 {
+		errs = append(errs, errors.New("log_buffer must not be negative"))
+	}
 	if len(c.Backends) == 0 {
 		errs = append(errs, errors.New("no backends configured"))
 	}
