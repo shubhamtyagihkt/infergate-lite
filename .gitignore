@@ -1,0 +1,7 @@
+/bin/
+*.db
+*.db-wal
+*.db-shm
+*.cover
+slt.log
+.DS_Store
