@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/shubhamtyagihkt/infergate-lite/internal/config"
+	"github.com/shubhamtyagihkt/infergate-lite/internal/reqlog"
 )
 
 var errBackendTimeout = errors.New("backend timeout")
@@ -22,15 +24,19 @@ var errBackendTimeout = errors.New("backend timeout")
 // The request's own context is passed to the backend call, so when the client
 // disconnects the backend request is cancelled and generation stops.
 //
+// Logging: the backend is asked for token usage (stream_options.include_usage)
+// and each chunk is inspected for the time of the first generated token and
+// the final usage block.
+//
 // The backend timeout bounds only the wait for the response headers: a total
 // deadline would cut off long generations.
-func (p *Proxy) stream(w http.ResponseWriter, r *http.Request, backend config.Backend, body []byte) {
+func (p *Proxy) stream(w http.ResponseWriter, r *http.Request, backend config.Backend, body []byte, rec *reqlog.Record, start time.Time) {
 	ctx, cancel := context.WithCancelCause(r.Context())
 	defer cancel(nil)
 	headerTimer := time.AfterFunc(backend.Timeout, func() { cancel(errBackendTimeout) })
 	defer headerTimer.Stop()
 
-	out, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(backend.BaseURL, "/")+chatPath, bytes.NewReader(body))
+	out, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(backend.BaseURL, "/")+chatPath, bytes.NewReader(injectIncludeUsage(body)))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "server_error", "internal_error", err.Error())
 		return
@@ -68,6 +74,7 @@ func (p *Proxy) stream(w http.ResponseWriter, r *http.Request, backend config.Ba
 	for {
 		line, err := br.ReadBytes('\n')
 		if len(line) > 0 {
+			observe(line, rec, start)
 			if _, werr := w.Write(line); werr != nil {
 				return // client is gone; the deferred cancel stops the backend
 			}
@@ -84,5 +91,28 @@ func (p *Proxy) stream(w http.ResponseWriter, r *http.Request, backend config.Ba
 			}
 			return
 		}
+	}
+}
+
+// observe updates the record from one line of the stream as it passes through.
+func observe(line []byte, rec *reqlog.Record, start time.Time) {
+	payload, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:"))
+	if !ok {
+		return
+	}
+	payload = bytes.TrimSpace(payload)
+	if len(payload) == 0 || string(payload) == "[DONE]" {
+		return
+	}
+	var c chunk
+	if json.Unmarshal(payload, &c) != nil {
+		return
+	}
+	if rec.TTFT == nil && c.hasToken() {
+		d := time.Since(start)
+		rec.TTFT = &d
+	}
+	if c.Usage != nil && c.Usage.CompletionTokens != nil {
+		rec.PromptTokens, rec.CompletionTokens = c.Usage.PromptTokens, c.Usage.CompletionTokens
 	}
 }
