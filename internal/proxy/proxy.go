@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -67,11 +68,11 @@ func (p *Proxy) chatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Stream {
-		writeError(w, http.StatusNotImplemented, "invalid_request_error", "streaming_unsupported", "streaming is not supported yet")
+		p.stream(w, r, backend, body)
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), backend.Timeout)
+	ctx, cancel := context.WithTimeoutCause(r.Context(), backend.Timeout, errBackendTimeout)
 	defer cancel()
 
 	out, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(backend.BaseURL, "/")+chatPath, bytes.NewReader(body))
@@ -83,7 +84,7 @@ func (p *Proxy) chatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := p.client.Do(out)
 	if err != nil {
-		p.fail(w, err)
+		p.fail(w, err, errors.Is(context.Cause(ctx), errBackendTimeout))
 		return
 	}
 	defer resp.Body.Close()
@@ -96,8 +97,14 @@ func (p *Proxy) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, resp.Body)
 }
 
-func (p *Proxy) fail(w http.ResponseWriter, err error) {
+// fail answers a failed backend call. timedOut says the backend's own timeout
+// fired, which the error alone may not show when the context was cancelled
+// with a cause.
+func (p *Proxy) fail(w http.ResponseWriter, err error, timedOut bool) {
 	status, code, respond := backendFailure(err)
+	if timedOut {
+		status, code, respond = http.StatusGatewayTimeout, "backend_timeout", true
+	}
 	if !respond {
 		return
 	}

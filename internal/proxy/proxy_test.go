@@ -52,7 +52,7 @@ func TestRequestErrors(t *testing.T) {
 		{"invalid json", `{`, 400, "invalid_json"},
 		{"missing model", `{"messages":[]}`, 400, "missing_model"},
 		{"unknown model", `{"model":"nope"}`, 404, "model_not_found"},
-		{"streaming not yet supported", `{"model":"llama3.2","stream":true}`, 501, "streaming_unsupported"},
+		{"streaming, backend down", `{"model":"llama3.2","stream":true}`, 502, "backend_unavailable"},
 		{"backend down", `{"model":"llama3.2"}`, 502, "backend_unavailable"},
 	}
 	h := newProxy(t, down)
