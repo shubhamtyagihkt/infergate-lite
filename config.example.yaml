@@ -1,0 +1,14 @@
+listen: ":8080"
+
+backends:
+  ollama:
+    kind: ollama
+    base_url: http://localhost:11434
+    timeout: 120s
+  llamacpp:
+    kind: llamacpp
+    base_url: http://localhost:8081
+
+models:
+  llama3.2: {backend: ollama}
+  qwen-gguf: {backend: llamacpp}
