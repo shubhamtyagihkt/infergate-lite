@@ -85,10 +85,8 @@ func TestChatCompletionsErrors(t *testing.T) {
 		errCase("backend timeout is 504", ollamaConfig("1ms"), chatBody(ollama.Model()), 504, "backend_timeout"),
 		errCase("malformed JSON is 400", ollamaConfig(""), `{"model":`, 400, "invalid_json"),
 		errCase("missing model is 400", ollamaConfig(""), map[string]any{"messages": []any{}}, 400, "missing_model"),
-		errCase("streaming, backend down is 502", downCfg,
-			map[string]any{"model": ollama.Model(), "stream": true}, 502, "backend_unavailable"),
-		errCase("streaming, backend timeout is 504", ollamaConfig("1ms"),
-			map[string]any{"model": ollama.Model(), "stream": true}, 504, "backend_timeout"),
+		errCase("streaming, backend down is 502", downCfg, streamBody(ollama.Model()), 502, "backend_unavailable"),
+		errCase("streaming, backend timeout is 504", ollamaConfig("1ms"), streamBody(ollama.Model()), 504, "backend_timeout"),
 	})
 }
 
