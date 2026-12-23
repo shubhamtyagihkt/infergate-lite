@@ -84,3 +84,22 @@ func TestWrongMethod(t *testing.T) {
 		t.Errorf("status = %d", rec.Code)
 	}
 }
+
+func TestModels(t *testing.T) {
+	h := newProxy(t, "http://127.0.0.1:1") // /v1/models never contacts a backend
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, modelsPath, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	var got modelList
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Object != "list" || len(got.Data) != 1 {
+		t.Fatalf("list = %+v", got)
+	}
+	if m := got.Data[0]; m.ID != "llama3.2" || m.Object != "model" || m.OwnedBy != "ollama" || m.Created == 0 {
+		t.Errorf("model = %+v", m)
+	}
+}
