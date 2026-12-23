@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/shubhamtyagihkt/infergate-lite/internal/config"
 )
@@ -21,8 +22,9 @@ const (
 // Proxy forwards OpenAI chat completion requests to the backend configured
 // for the requested model.
 type Proxy struct {
-	cfg    *config.Config
-	client *http.Client
+	cfg     *config.Config
+	client  *http.Client
+	started int64 // unix time reported as every model's "created"
 }
 
 // New returns a Proxy. A nil client uses a default one with no overall
@@ -31,13 +33,14 @@ func New(cfg *config.Config, client *http.Client) *Proxy {
 	if client == nil {
 		client = &http.Client{}
 	}
-	return &Proxy{cfg: cfg, client: client}
+	return &Proxy{cfg: cfg, client: client, started: time.Now().Unix()}
 }
 
 // Handler returns the HTTP handler serving the gateway's endpoints.
 func (p *Proxy) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+chatPath, p.chatCompletions)
+	mux.HandleFunc("GET "+modelsPath, p.models)
 	return mux
 }
 
