@@ -1,5 +1,10 @@
 listen: ":8080"
 
+# Request log (SQLite). One row per request: model, backend, status, tokens,
+# TTFT, total time, tokens/sec, cancelled. Prompt text is never stored.
+log_db: infergate.db
+log_buffer: 1024
+
 backends:
   ollama:
     kind: ollama

@@ -42,6 +42,23 @@ func TestParseValid(t *testing.T) {
 	}
 }
 
+func TestLogDefaultsAndValidation(t *testing.T) {
+	c, err := Parse([]byte(valid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.LogDB != defaultLogDB || c.LogBuffer != defaultLogBuf {
+		t.Errorf("log_db=%q log_buffer=%d", c.LogDB, c.LogBuffer)
+	}
+	c, err = Parse([]byte("log_db: /tmp/x.db\nlog_buffer: 5\n" + valid))
+	if err != nil || c.LogDB != "/tmp/x.db" || c.LogBuffer != 5 {
+		t.Errorf("explicit values: %+v, %v", c, err)
+	}
+	if _, err := Parse([]byte("log_buffer: -1\n" + valid)); err == nil {
+		t.Error("negative log_buffer should be rejected")
+	}
+}
+
 func TestDefaultListen(t *testing.T) {
 	c, err := Parse([]byte(strings.Replace(valid, `listen: ":9000"`, "", 1)))
 	if err != nil {
