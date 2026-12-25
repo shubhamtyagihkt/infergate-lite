@@ -1,7 +1,8 @@
 # infergate-lite
 
 A small OpenAI-compatible gateway in Go. It sits in front of local inference
-servers ([Ollama](https://ollama.com), [llama.cpp](https://github.com/ggml-org/llama.cpp)),
+servers ([Ollama](https://ollama.com), [llama.cpp](https://github.com/ggml-org/llama.cpp),
+[stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)),
 routes each request by model name, streams tokens as they are generated and
 logs one row per request.
 
@@ -9,7 +10,7 @@ Point any OpenAI client at it by changing only the `base_url`.
 
 ## Features
 
-- `POST /v1/chat/completions` and `GET /v1/models`, OpenAI format
+- `POST /v1/chat/completions`, `POST /v1/images/generations` and `GET /v1/models`, OpenAI format
 - Routing by model name from a YAML config (`llama3.2` → Ollama, `qwen-gguf` → llama.cpp)
 - Server-Sent Events streaming, flushed per chunk, ending with `data: [DONE]`
 - Client disconnect cancels the backend request, so generation stops
@@ -46,7 +47,7 @@ log_buffer: 1024         # queued log rows before new ones are dropped (default 
 
 backends:
   ollama:
-    kind: ollama         # or llamacpp
+    kind: ollama         # or llamacpp, sdcpp
     base_url: http://localhost:11434
     timeout: 120s        # default 120s
   llamacpp:
@@ -61,6 +62,31 @@ models:                  # public model name -> backend
 Unknown fields and dangling references are rejected at startup, and all
 problems are reported together.
 
+### Images
+
+An `sdcpp` backend is stable-diffusion.cpp's `sd-server`, which serves one image
+model per process. To run [Z-Image-Turbo](https://huggingface.co/leejet/Z-Image-Turbo-GGUF),
+put these three files in `~/models/z-image-turbo` (or set `SD_MODELS`), then run
+`make sd` (set `SD_SERVER` if `sd-server` is elsewhere):
+
+| File | From |
+| --- | --- |
+| `z_image_turbo-Q4_K.gguf` | `leejet/Z-Image-Turbo-GGUF` |
+| `Qwen3-4B-Instruct-2507-Q4_K_M.gguf` | `unsloth/Qwen3-4B-Instruct-2507-GGUF` |
+| `ae.safetensors` | `Comfy-Org/Z-Image-Turbo`, `split_files/vae` |
+
+```sh
+curl localhost:8080/v1/images/generations \
+  -d '{"model":"z-image-turbo","prompt":"a red fox in snow","size":"512x512"}' \
+  | jq -r '.data[0].b64_json' | base64 -d > fox.png
+```
+
+- `timeout` covers the whole generation, so set it generously.
+- A client that disconnects is logged as cancelled, but `sd-server` still
+  finishes the image it is working on.
+- `/v1/models` adds a `type` field (`chat` or `image`). Using a model on the
+  wrong endpoint returns `400 unsupported_model`.
+
 ### Timeouts
 
 - `timeout` is the per-request limit on a backend. For non-streaming requests
@@ -73,6 +99,7 @@ problems are reported together.
 | Status | When | `error.code` |
 | --- | --- | --- |
 | 400 | invalid JSON or missing `model` | `invalid_json`, `missing_model` |
+| 400 | model used on the wrong endpoint | `unsupported_model` |
 | 404 | model not in the config | `model_not_found` |
 | 502 | backend unreachable | `backend_unavailable` |
 | 504 | backend did not answer within `timeout` | `backend_timeout` |
@@ -82,7 +109,8 @@ through unchanged.
 
 ## Request log
 
-One row per request to `/v1/chat/completions`, including rejected ones, in the
+One row per request to `/v1/chat/completions` or `/v1/images/generations`,
+including rejected ones, in the
 `requests` table of `log_db`:
 
 | Column | Meaning |

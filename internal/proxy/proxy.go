@@ -17,6 +17,7 @@ import (
 
 const (
 	chatPath       = "/v1/chat/completions"
+	imagesPath     = "/v1/images/generations"
 	maxRequestBody = 32 << 20 // 32 MiB
 	maxUsageBody   = 8 << 20  // largest unary response scanned for token usage
 
@@ -25,14 +26,14 @@ const (
 	statusClientClosed = 499
 )
 
-// Recorder receives one record per chat completion request. *reqlog.Logger
+// Recorder receives one record per chat completion or image request. *reqlog.Logger
 // implements it; Log must not block.
 type Recorder interface {
 	Log(reqlog.Record)
 }
 
-// Proxy forwards OpenAI chat completion requests to the backend configured
-// for the requested model.
+// Proxy forwards OpenAI chat completion and image generation requests to the
+// backend configured for the requested model.
 type Proxy struct {
 	cfg     *config.Config
 	client  *http.Client
@@ -53,12 +54,15 @@ func New(cfg *config.Config, client *http.Client, rec Recorder) *Proxy {
 // Handler returns the HTTP handler serving the gateway's endpoints.
 func (p *Proxy) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST "+chatPath, p.chatCompletions)
+	mux.HandleFunc("POST "+chatPath, p.forward)
+	mux.HandleFunc("POST "+imagesPath, p.forward)
 	mux.HandleFunc("GET "+modelsPath, p.models)
 	return mux
 }
 
-func (p *Proxy) chatCompletions(w http.ResponseWriter, r *http.Request) {
+// forward routes one POST request by its model name. The backend is called on
+// the same path the client used.
+func (p *Proxy) forward(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	sw := &statusWriter{ResponseWriter: w}
 	w = sw
@@ -78,7 +82,9 @@ func (p *Proxy) chatCompletions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", "invalid_json", "request body is not valid JSON: "+err.Error())
 		return
 	}
-	rec.Model, rec.Stream = req.Model, req.Stream
+	images := r.URL.Path == imagesPath
+	// Image generation does not stream.
+	rec.Model, rec.Stream = req.Model, req.Stream && !images
 	if req.Model == "" {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", "missing_model", "the 'model' field is required")
 		return
@@ -89,7 +95,11 @@ func (p *Proxy) chatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rec.Backend = backendName
-	if req.Stream {
+	if images != (backend.Kind == config.KindSDCpp) {
+		writeError(w, http.StatusBadRequest, "invalid_request_error", "unsupported_model", "the model '"+req.Model+"' does not support "+r.URL.Path)
+		return
+	}
+	if rec.Stream {
 		p.stream(w, r, backend, body, &rec, start)
 		return
 	}
@@ -97,7 +107,7 @@ func (p *Proxy) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeoutCause(r.Context(), backend.Timeout, errBackendTimeout)
 	defer cancel()
 
-	out, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(backend.BaseURL, "/")+chatPath, bytes.NewReader(body))
+	out, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(backend.BaseURL, "/")+r.URL.Path, bytes.NewReader(body))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "server_error", "internal_error", err.Error())
 		return
@@ -115,8 +125,12 @@ func (p *Proxy) chatCompletions(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", ct)
 	}
 	w.WriteHeader(resp.StatusCode)
-	// Keep a bounded copy of the body to read token usage from. A failure
-	// mid-copy cannot change the status already sent.
+	// A failure mid-copy cannot change the status already sent.
+	if images {
+		_, _ = io.Copy(w, resp.Body) // large, and carries no token usage
+		return
+	}
+	// Keep a bounded copy of the body to read token usage from.
 	var seen limitedBuffer
 	seen.limit = maxUsageBody
 	_, _ = io.Copy(w, io.TeeReader(resp.Body, &seen))
