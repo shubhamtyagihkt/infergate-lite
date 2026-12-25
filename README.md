@@ -179,6 +179,7 @@ immediately with a message pointing here.
 | `SLT_LLAMA_GGUF` | — | required; the suite starts `llama-server` itself |
 | `SLT_LLAMA_BIN` | `llama-server` | |
 | `SLT_LLAMA_ARGS` | — | extra `llama-server` flags |
+| `SLT_SD_URL` | — | a running `sd-server` (`make sd`); without it image generation is skipped, including in CI |
 
 ### CI
 
