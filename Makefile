@@ -16,3 +16,14 @@ check: fmt vet build test
 .PHONY: slt
 slt:
 	cd slt && go test -count=1 ./...
+
+# Image backend: stable-diffusion.cpp's sd-server with Z-Image-Turbo (see README).
+SD_SERVER ?= $(HOME)/stable-diffusion.cpp/build/bin/sd-server
+SD_MODELS ?= $(HOME)/models/z-image-turbo
+.PHONY: sd
+sd:
+	$(SD_SERVER) --listen-port 8082 \
+		--diffusion-model $(SD_MODELS)/z_image_turbo-Q4_K.gguf \
+		--llm $(SD_MODELS)/Qwen3-4B-Instruct-2507-Q4_K_M.gguf \
+		--vae $(SD_MODELS)/ae.safetensors \
+		--cfg-scale 1.0 --steps 8

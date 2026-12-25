@@ -13,7 +13,12 @@ backends:
   llamacpp:
     kind: llamacpp
     base_url: http://localhost:8081
+  sdcpp:
+    kind: sdcpp            # stable-diffusion.cpp sd-server (images)
+    base_url: http://localhost:8082
+    timeout: 10m           # covers the whole image generation
 
 models:
   llama3.2: {backend: ollama}
   qwen-gguf: {backend: llamacpp}
+  z-image-turbo: {backend: sdcpp}

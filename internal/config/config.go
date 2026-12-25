@@ -14,10 +14,12 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Backend kinds. Both speak the OpenAI chat completions format.
+// Backend kinds. Ollama and llama.cpp serve chat completions; sdcpp
+// (stable-diffusion.cpp's sd-server) serves image generations.
 const (
 	KindOllama   = "ollama"
 	KindLlamaCpp = "llamacpp"
+	KindSDCpp    = "sdcpp"
 )
 
 const (
@@ -106,9 +108,9 @@ func (c *Config) Validate() error {
 	for _, name := range sortedKeys(c.Backends) {
 		b := c.Backends[name]
 		switch b.Kind {
-		case KindOllama, KindLlamaCpp:
+		case KindOllama, KindLlamaCpp, KindSDCpp:
 		default:
-			errs = append(errs, fmt.Errorf("backend %q: unknown kind %q (want %q or %q)", name, b.Kind, KindOllama, KindLlamaCpp))
+			errs = append(errs, fmt.Errorf("backend %q: unknown kind %q (want %q, %q or %q)", name, b.Kind, KindOllama, KindLlamaCpp, KindSDCpp))
 		}
 		if u, err := url.Parse(b.BaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			errs = append(errs, fmt.Errorf("backend %q: base_url %q must be an http(s) URL", name, b.BaseURL))
