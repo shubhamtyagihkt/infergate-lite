@@ -12,6 +12,7 @@ Point any OpenAI client at it by changing only the `base_url`.
 
 - `POST /v1/chat/completions`, `POST /v1/images/generations` and `GET /v1/models`, OpenAI format
 - Routing by model name from a YAML config (`llama3.2` → Ollama, `qwen-gguf` → llama.cpp)
+- Tool calling passes through: `tools`, `tool_calls` and tool results, streamed or not. The client runs the tools
 - Server-Sent Events streaming, flushed per chunk, ending with `data: [DONE]`
 - Client disconnect cancels the backend request, so generation stops
 - Clear errors in the OpenAI error shape: `404` unknown model, `502` backend down, `504` backend timeout
