@@ -5,3 +5,4 @@
 *.cover
 slt.log
 .DS_Store
+dist/
