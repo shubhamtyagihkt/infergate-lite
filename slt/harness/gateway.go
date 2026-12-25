@@ -30,7 +30,7 @@ import (
 // Backend is one backend entry of the generated gateway config.
 type Backend struct {
 	Name    string
-	Kind    string // "ollama" or "llamacpp"
+	Kind    string // "ollama", "llamacpp" or "sdcpp"
 	URL     string
 	Timeout string // e.g. "30s"; "" uses the gateway default
 }

@@ -12,7 +12,8 @@
 // Environment: SLT_OLLAMA_URL (default http://localhost:11434),
 // SLT_OLLAMA_MODEL (default qwen2.5:0.5b), SLT_LLAMA_BIN (default
 // llama-server), SLT_LLAMA_GGUF (required), SLT_LLAMA_ARGS (extra flags, e.g.
-// "--device none" without a GPU). The private arena module needs
+// "--device none" without a GPU), SLT_SD_URL (a running sd-server; image
+// generation is skipped without it). The private arena module needs
 // GOPRIVATE=go.versusclub.in.
 package slt_test
 
